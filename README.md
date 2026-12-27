@@ -580,9 +580,10 @@ The following improvements can extend the platform:
 
 **KOLLURU LIKITH KUMAR**
 
-B.Tech – Computer Science and Engineering  
+B.Tech – CSE 
 AI-Driven Language Technologies  
 KL University
+
 ---
 
 ## 📄 License
