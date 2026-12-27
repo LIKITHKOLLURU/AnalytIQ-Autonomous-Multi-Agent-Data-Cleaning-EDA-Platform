@@ -373,14 +373,6 @@ SENDER_EMAIL=your_email@gmail.com
 SENDER_APP_PASSWORD=your_gmail_app_password
 ```
 
-**Important Security Notes:**
-
-- Never upload `.env` to GitHub.
-- Never expose API keys, database passwords, or Gmail App Passwords.
-- Use Gmail App Passwords rather than your regular Gmail password.
-- Configure MongoDB Atlas Network Access securely.
-- Keep credentials in environment variables.
-
 ### Step 5: Run the Application
 
 Execute:
@@ -586,20 +578,11 @@ The following improvements can extend the platform:
 
 ## 👨‍💻 Author
 
-**Likith Kumar**
+**KOLLURU LIKITH KUMAR**
 
 B.Tech – Computer Science and Engineering  
 AI-Driven Language Technologies  
 KL University
-
-**Areas of Interest:**
-- Artificial Intelligence
-- Machine Learning
-- Generative AI
-- Agentic AI
-- Full-Stack Development
-- Data Science and Analytics
-
 ---
 
 ## 📄 License
