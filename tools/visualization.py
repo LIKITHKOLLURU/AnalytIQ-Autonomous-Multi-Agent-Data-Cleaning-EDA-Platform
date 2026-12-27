@@ -216,3 +216,44 @@ def generate_visualization_summary(df):
         summary["Available Charts"].append("Correlation Heatmap")
 
     return summary
+
+
+
+import os
+
+
+def export_chart_as_image(
+    fig,
+    filename,
+    output_dir="outputs/charts"
+):
+    """
+    Export a Plotly figure as a PNG image.
+    """
+
+    try:
+        # Create output directory
+        os.makedirs(output_dir, exist_ok=True)
+
+        # Generate image path
+        image_path = os.path.join(
+            output_dir,
+            filename
+        )
+
+        # Export Plotly figure
+        fig.write_image(
+            image_path,
+            format="png",
+            width=1200,
+            height=700,
+            scale=2
+        )
+
+        return image_path
+
+    except Exception as e:
+
+        raise RuntimeError(
+            f"Chart export failed: {str(e)}"
+        )

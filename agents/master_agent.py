@@ -2,6 +2,17 @@
 from typing import TypedDict, Any
 import pandas as pd
 
+import os
+
+from services.pdf_service import generate_pdf_report
+
+from services.persistence_service import (
+    save_dataset_information,
+    save_cleaning_history,
+    save_eda_report,
+    save_email_log
+)
+
 from langgraph.graph import StateGraph, START, END
 
 # Import all six agents
@@ -29,6 +40,9 @@ class MasterState(TypedDict, total=False):
     visualization_result: dict
     report_result: dict
     email_result: dict
+
+    dataset_id: str
+    database_status: str
 
     # Workflow tracking
     execution_log: list
@@ -171,41 +185,254 @@ def report_node(state: MasterState):
         }
 
 
+
+# -----------------------------------------
+# PREPARE ALL EMAIL ATTACHMENTS
+# -----------------------------------------
+
+def prepare_email_attachments(state: MasterState):
+
+    """
+    Export cleaned dataset, generate PDF,
+    and collect visualization images.
+    """
+
+    try:
+
+        output_dir = "outputs/email_attachments"
+
+        os.makedirs(output_dir, exist_ok=True)
+
+        cleaned_df = state["cleaned_dataframe"]
+
+        report_result = state["report_result"]
+
+        visualization_result = state["visualization_result"]
+
+        attachment_paths = []
+
+        # 1. Export cleaned dataset as CSV
+        csv_path = os.path.join(
+            output_dir,
+            "cleaned_dataset.csv"
+        )
+
+        cleaned_df.to_csv(
+            csv_path,
+            index=False
+        )
+
+        attachment_paths.append(csv_path)
+
+        # 2. Export cleaned dataset as Excel
+        excel_path = os.path.join(
+            output_dir,
+            "cleaned_dataset.xlsx"
+        )
+
+        cleaned_df.to_excel(
+            excel_path,
+            index=False
+        )
+
+        attachment_paths.append(excel_path)
+
+        # 3. Generate complete PDF report
+        pdf_path = os.path.join(
+            output_dir,
+            "AutoData_AI_Complete_Report.pdf"
+        )
+
+        # Include visualization output for PDF generation
+        pdf_input = dict(report_result)
+
+        pdf_input["visualization_result"] = (
+            visualization_result
+        )
+
+        generate_pdf_report(
+            pdf_input,
+            pdf_path
+        )
+
+        attachment_paths.append(pdf_path)
+
+        # 4. Collect all exported chart images
+        chart_paths = visualization_result.get(
+            "chart_paths", {}
+        )
+
+        for chart_name, chart_path in chart_paths.items():
+
+            if os.path.isfile(chart_path):
+                attachment_paths.append(chart_path)
+
+            else:
+                raise FileNotFoundError(
+                    f"Chart not found: {chart_path}"
+                )
+
+        return {
+            "attachment_paths": attachment_paths,
+            "attachment_status": "completed",
+            "error": ""
+        }
+
+    except Exception as e:
+
+        return {
+            "attachment_paths": [],
+            "attachment_status": "failed",
+            "error": f"Attachment preparation failed: {str(e)}"
+        }
+
+
 # Step 6: Run Email Agent
+
+# -----------------------------------------
+# STEP 6: RUN EMAIL AGENT WITH ATTACHMENTS
+# -----------------------------------------
+
 def email_node(state: MasterState):
 
     try:
 
         recipient = state.get("recipient", "")
 
-        report = state["report_result"].get("report", {})
+        report = state["report_result"].get(
+            "report", {}
+        )
 
-        attachments = state.get("attachment_paths", [])
+        # Prepare CSV, Excel, PDF and chart attachments
+        attachment_result = prepare_email_attachments(
+            state
+        )
 
+        if attachment_result.get("attachment_status") != "completed":
+
+            raise RuntimeError(
+                attachment_result.get(
+                    "error",
+                    "Attachment preparation failed"
+                )
+            )
+
+        attachments = attachment_result["attachment_paths"]
+
+        print("\nTOTAL EMAIL ATTACHMENTS:")
+        print(len(attachments))
+
+        # Execute Email Agent
         result = run_email_agent(
-
             recipient=recipient,
-
             report=report,
-
             attachment_paths=attachments
         )
 
-        if result.get("status") != "completed":
-            raise RuntimeError(result.get("error", "Email preparation failed"))
+        # Check actual SMTP delivery status
+        if result.get("status") != "sent":
+
+            raise RuntimeError(
+                result.get(
+                    "error",
+                    "SMTP email sending failed"
+                )
+            )
 
         return {
             "email_result": result,
-            "execution_log": state.get("execution_log", [])
-            + ["Email Agent completed"]
+            "attachment_paths": attachments,
+            "execution_log": state.get(
+                "execution_log", []
+            ) + ["Email Agent: SMTP delivery successful"]
         }
 
     except Exception as e:
 
         return {
             "status": "failed",
-            "error": f"Email Agent: {str(e)}"
+            "error": f"Email Agent: {str(e)}",
+            "execution_log": state.get(
+                "execution_log", []
+            ) + ["Email Agent failed"]
         }
+
+
+
+# Step 9: Save all results to MongoDB
+def database_node(state: MasterState):
+
+    try:
+
+        df = state["dataframe"]
+
+        dataset_name = state.get(
+            "dataset_name",
+            "uploaded_dataset"
+        )
+
+        # Save dataset information
+        dataset_id = save_dataset_information(
+            df,
+            dataset_name
+        )
+
+        if not dataset_id:
+            raise RuntimeError("Dataset storage failed")
+
+        # Save cleaning history
+        cleaning_id = save_cleaning_history(
+            dataset_id,
+            state["cleaning_result"]
+        )
+
+        if not cleaning_id:
+            raise RuntimeError("Cleaning history storage failed")
+
+        # Save EDA report
+        eda_id = save_eda_report(
+            dataset_id,
+            state["eda_result"],
+            state["report_result"]
+        )
+
+        if not eda_id:
+            raise RuntimeError("EDA report storage failed")
+
+        # Save email preparation log
+        email_result = state["email_result"]
+
+        email_id = save_email_log(
+            dataset_id,
+            email_result,
+            state.get("recipient", "")
+        )
+
+        if not email_id:
+            raise RuntimeError("Email log storage failed")
+
+        return {
+
+            "dataset_id": dataset_id,
+
+            "database_status": "completed",
+
+            "execution_log": state.get(
+                "execution_log", []
+            ) + ["MongoDB Persistence completed"]
+        }
+
+    except Exception as e:
+
+        return {
+
+            "database_status": "failed",
+
+            "status": "failed",
+
+            "error": f"MongoDB Persistence: {str(e)}"
+        }
+
 
 
 # Step 7: Conditional routing
@@ -228,6 +455,10 @@ def build_master_graph():
     workflow.add_node("visualization", visualization_node)
     workflow.add_node("report", report_node)
     workflow.add_node("email", email_node)
+    workflow.add_node(
+    "database",
+    database_node
+    )
 
     workflow.add_edge(START, "profiler")
 
@@ -276,7 +507,16 @@ def build_master_graph():
         }
     )
 
-    workflow.add_edge("email", END)
+    workflow.add_conditional_edges(
+    "email",
+    check_status,
+    {
+        "continue": "database",
+        "failed": END
+    }
+)
+
+    workflow.add_edge("database", END)
 
     return workflow.compile()
 
@@ -299,6 +539,10 @@ def run_master_agent(
         "attachment_paths": attachment_paths or [],
 
         "execution_log": [],
+
+        "dataset_name": "master_agent_dataset.csv",
+
+        "database_status": "pending",
 
         "status": "running",
 

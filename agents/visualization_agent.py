@@ -1,11 +1,11 @@
 import json
-
 from services.llm_service import generate_response
-
 import pandas as pd
-
+import os
+import re
+import plotly.graph_objects as go
+from tools.visualization import export_chart_as_image
 from typing import TypedDict, Any
-
 from langgraph.graph import StateGraph, START, END
 
 # Import existing visualization functions
@@ -40,6 +40,8 @@ class VisualizationState(TypedDict, total=False):
     time_series_charts: Any
 
     correlation_chart: Any
+
+    chart_paths: dict
 
     status: str
 
@@ -197,6 +199,103 @@ def generate_correlation_visualization(state: VisualizationState):
     }
 
 
+
+# -----------------------------------------
+# 8. EXPORT GENERATED CHARTS AS PNG IMAGES
+# -----------------------------------------
+
+def export_visualization_charts(state: VisualizationState):
+
+    """
+    Collect all generated Plotly figures and
+    export them as PNG images.
+    """
+
+    chart_groups = {
+        "Numerical": state.get("numerical_charts", {}),
+        "Categorical": state.get("categorical_charts", {}),
+        "Scatter": state.get("scatter_charts", {}),
+        "Time Series": state.get("time_series_charts", {}),
+        "Correlation": state.get("correlation_chart")
+    }
+
+    chart_paths = {}
+
+    os.makedirs("outputs/charts", exist_ok=True)
+
+    def collect_figures(value, name):
+
+        figures = []
+
+        if isinstance(value, go.Figure):
+            figures.append((name, value))
+
+        elif isinstance(value, dict):
+
+            for key, item in value.items():
+
+                figures.extend(
+                    collect_figures(
+                        item,
+                        f"{name}_{key}"
+                    )
+                )
+
+        elif isinstance(value, (list, tuple)):
+
+            for index, item in enumerate(value):
+
+                figures.extend(
+                    collect_figures(
+                        item,
+                        f"{name}_{index + 1}"
+                    )
+                )
+
+        return figures
+
+    try:
+
+        for group_name, group_data in chart_groups.items():
+
+            figures = collect_figures(
+                group_data,
+                group_name
+            )
+
+            for chart_name, figure in figures:
+
+                # Create a safe filename
+                safe_name = re.sub(
+                    r"[^a-zA-Z0-9_-]+",
+                    "_",
+                    chart_name
+                ).strip("_").lower()
+
+                filename = f"{safe_name}.png"
+
+                image_path = export_chart_as_image(
+                    figure,
+                    filename,
+                    output_dir="outputs/charts"
+                )
+
+                chart_paths[chart_name] = image_path
+
+        return {
+            "chart_paths": chart_paths,
+            "error": ""
+        }
+
+    except Exception as e:
+
+        return {
+            "chart_paths": chart_paths,
+            "error": f"Chart export failed: {str(e)}"
+        }
+
+
+
 # -----------------------------------------
 # 8. BUILD VISUALIZATION WORKFLOW
 # -----------------------------------------
@@ -235,6 +334,11 @@ def build_visualization_graph():
         generate_correlation_visualization
     )
 
+    workflow.add_node(
+    "export_charts",
+    export_visualization_charts
+    )
+
     # Define workflow
     workflow.add_edge(START, "identify_columns")
 
@@ -270,8 +374,13 @@ def build_visualization_graph():
 
     workflow.add_edge(
     "correlation_chart",
-    "ai_insights"
+    "export_charts"
 )
+
+    workflow.add_edge(
+    "export_charts",
+    "ai_insights"
+    )
 
     workflow.add_edge(
     "ai_insights",

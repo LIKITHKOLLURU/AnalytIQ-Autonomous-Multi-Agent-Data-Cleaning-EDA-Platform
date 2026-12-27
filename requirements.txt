@@ -11,6 +11,7 @@ openpyxl
 matplotlib
 seaborn
 plotly
+kaleido
 
 # Machine Learning
 scikit-learn

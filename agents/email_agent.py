@@ -7,6 +7,7 @@ from typing import TypedDict, Any
 from langgraph.graph import StateGraph, START, END
 
 from services.llm_service import generate_response
+from services.email_service import send_email
 
 
 # Define Email Agent State
@@ -21,6 +22,7 @@ class EmailState(TypedDict, total=False):
     validated_attachments: list
 
     ai_email_content: str
+    smtp_result: dict
 
     status: str
     error: str
@@ -163,6 +165,76 @@ def validate_attachments(state):
     }
 
 
+
+# -----------------------------------------
+# STEP 6: SEND EMAIL USING SMTP
+# -----------------------------------------
+
+def send_email_node(state: EmailState):
+
+    try:
+
+        # Stop if recipient or attachment validation failed
+        if state.get("status") == "failed":
+            return {
+                "smtp_result": {
+                    "status": "failed",
+                    "error": state.get("error", "Validation failed.")
+                },
+                "status": "failed"
+            }
+
+        recipient = state.get("recipient", "")
+        subject = state.get("email_subject", "")
+        body = state.get("email_body", "")
+
+        attachments = state.get(
+            "validated_attachments", []
+        )
+
+        if not body:
+            raise ValueError(
+                "Email body was not generated."
+            )
+
+        # Send email through Gmail SMTP
+        result = send_email(
+            recipient=recipient,
+            subject=subject,
+            body=body,
+            attachment_paths=attachments
+        )
+
+        if result.get("status") != "sent":
+
+            return {
+                "smtp_result": result,
+                "status": "failed",
+                "error": result.get(
+                    "error",
+                    "SMTP email sending failed."
+                )
+            }
+
+        return {
+            "smtp_result": result,
+            "status": "sent",
+            "error": ""
+        }
+
+    except Exception as e:
+
+        return {
+            "smtp_result": {
+                "status": "failed",
+                "error": str(e)
+            },
+            "status": "failed",
+            "error": str(e)
+        }
+
+
+
 # Step 5: Build Email Agent workflow
 def build_email_graph():
 
@@ -188,6 +260,11 @@ def build_email_graph():
         validate_attachments
     )
 
+    workflow.add_node(
+    "send_email",
+    send_email_node
+    )
+
     workflow.add_edge(
         START,
         "validate_recipient"
@@ -209,14 +286,23 @@ def build_email_graph():
     )
 
     workflow.add_edge(
-        "validate_attachments",
-        END
+    "validate_attachments",
+    "send_email"
+    )
+
+    workflow.add_edge(
+    "send_email",
+    END
     )
 
     return workflow.compile()
 
 
-# Main function
+
+# -----------------------------------------
+# MAIN EMAIL AGENT FUNCTION
+# -----------------------------------------
+
 def run_email_agent(
     recipient,
     report,
@@ -233,7 +319,21 @@ def run_email_agent(
 
         "attachment_paths": (
             attachment_paths or []
-        )
+        ),
+
+        "email_subject": "",
+
+        "email_body": "",
+
+        "validated_attachments": [],
+
+        "smtp_result": {},
+
+        "status": "pending",
+
+        "error": ""
     }
 
-    return graph.invoke(initial_state)
+    result = graph.invoke(initial_state)
+
+    return result
