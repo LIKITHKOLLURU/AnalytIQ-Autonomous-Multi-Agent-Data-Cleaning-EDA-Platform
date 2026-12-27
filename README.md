@@ -1,4 +1,4 @@
-# 🤖 AutoData AI
+# 🤖 AnalytIQ
 ### Autonomous Multi-Agent Data Cleaning & Exploratory Data Analysis Platform
 
 AutoData AI is an intelligent, agent-based data analytics platform designed to automate the complete data analysis lifecycle, from dataset uploading and data quality assessment to preprocessing, exploratory data analysis, visualization, AI-powered insights, report generation, and email delivery.
