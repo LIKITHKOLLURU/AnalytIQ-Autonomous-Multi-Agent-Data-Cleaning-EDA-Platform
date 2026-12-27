@@ -3,6 +3,11 @@ import streamlit as st
 import pandas as pd
 import plotly.express as px
 from tools.data_profiling import generate_dataset_profile
+# ==============================================
+# MASTER AGENT INTEGRATION
+# ==============================================
+
+from agents.master_agent import run_master_agent
 from tools.data_cleaning import (
     detect_missing_values,
     handle_missing_values,
@@ -103,6 +108,8 @@ menu = st.sidebar.radio(
         "Correlation Analysis",
         "Visualizations",
         "Exploratory Data Analysis",
+        "AI Agent Workflow",
+        "Analysis History",
         "Download Results"
     ]
 )
@@ -1679,6 +1686,387 @@ elif menu == "Visualizations":
 
     st.header("Data Visualizations")
     st.info("Automated visualization functionality will be implemented soon.")
+
+
+
+# ==============================================
+# AI AGENT WORKFLOW MODULE
+# ==============================================
+
+elif menu == "AI Agent Workflow":
+
+    import os
+
+    st.header("Autonomous AI Agent Workflow")
+
+    st.write(
+        "Upload your dataset and let AutoData AI automatically "
+        "perform data profiling, cleaning, EDA, visualization, "
+        "report generation and email delivery."
+    )
+
+    st.divider()
+
+    # ------------------------------------------
+    # 1. DATASET UPLOAD
+    # ------------------------------------------
+
+    st.subheader("1. Upload Dataset")
+
+    uploaded_file = st.file_uploader(
+        "Choose CSV or Excel Dataset",
+        type=["csv", "xlsx"],
+        key="master_agent_upload"
+    )
+
+    if uploaded_file is not None:
+
+        try:
+
+            # Read uploaded dataset
+            if uploaded_file.name.lower().endswith(".csv"):
+                df = pd.read_csv(uploaded_file)
+            else:
+                df = pd.read_excel(uploaded_file)
+
+            if df.empty:
+                st.warning("The uploaded dataset is empty.")
+
+            else:
+
+                st.success("Dataset uploaded successfully!")
+
+                # Save original dataset in session state
+                st.session_state["master_original_df"] = df.copy()
+                st.session_state["master_dataset_name"] = uploaded_file.name
+
+                # Dataset preview
+                st.subheader("Original Dataset Preview")
+
+                st.dataframe(
+                    df.head(10),
+                    use_container_width=True
+                )
+
+                # Dataset information
+                col1, col2, col3, col4 = st.columns(4)
+
+                col1.metric("Total Rows", len(df))
+                col2.metric("Total Columns", len(df.columns))
+                col3.metric(
+                    "Missing Values",
+                    int(df.isnull().sum().sum())
+                )
+                col4.metric(
+                    "Duplicate Rows",
+                    int(df.duplicated().sum())
+                )
+
+                st.divider()
+
+                # ------------------------------------------
+                # 2. EMAIL CONFIGURATION
+                # ------------------------------------------
+
+                st.subheader("2. Email Configuration")
+
+                recipient = st.text_input(
+                    "Enter Recipient Email Address",
+                    placeholder="example@gmail.com",
+                    key="master_recipient"
+                )
+
+                st.info(
+                    "After successful analysis, the cleaned dataset, "
+                    "Excel file, PDF report and generated charts "
+                    "will be sent to this email address."
+                )
+
+                st.divider()
+
+                # ------------------------------------------
+                # 3. EXECUTE MASTER AGENT
+                # ------------------------------------------
+
+                st.subheader("3. Execute AI Agents")
+
+                if st.button(
+                    "Run Complete AI Analysis",
+                    type="primary",
+                    use_container_width=True
+                ):
+
+                    if not recipient or "@" not in recipient:
+                        st.error(
+                            "Please enter a valid recipient email address."
+                        )
+
+                    else:
+
+                        try:
+
+                            with st.spinner(
+                                "AutoData AI agents are processing "
+                                "your dataset. Please wait..."
+                            ):
+
+                                result = run_master_agent(
+                                    df=df.copy(),
+                                    recipient=recipient,
+                                    attachment_paths=[]
+                                )
+
+                            # Store complete workflow result
+                            st.session_state["master_result"] = result
+
+                            if result.get("status") == "completed":
+
+                                st.success(
+                                    "Complete AI Agent Workflow "
+                                    "executed successfully!"
+                                )
+
+                            else:
+
+                                st.error(
+                                    "AI Agent Workflow failed: "
+                                    + str(result.get("error", "Unknown error"))
+                                )
+
+                        except Exception as e:
+
+                            st.error(
+                                f"Master Agent execution error: {str(e)}"
+                            )
+
+                # ------------------------------------------
+                # 4. DISPLAY WORKFLOW RESULTS
+                # ------------------------------------------
+
+                if "master_result" in st.session_state:
+
+                    result = st.session_state["master_result"]
+
+                    st.divider()
+
+                    st.subheader("4. Workflow Execution Status")
+
+                    if result.get("status") == "completed":
+
+                        st.success("All workflow stages completed.")
+
+                    else:
+
+                        st.error(
+                            result.get("error", "Workflow failed.")
+                        )
+
+                    execution_log = result.get("execution_log", [])
+
+                    for step in execution_log:
+
+                        st.write("✅ " + str(step))
+
+                    # ------------------------------------------
+                    # 5. CLEANED DATASET
+                    # ------------------------------------------
+
+                    st.divider()
+
+                    st.subheader("5. Cleaned Dataset")
+
+                    cleaned_df = result.get("cleaned_dataframe")
+
+                    if cleaned_df is not None:
+
+                        st.dataframe(
+                            cleaned_df,
+                            use_container_width=True
+                        )
+
+                        col1, col2, col3 = st.columns(3)
+
+                        col1.metric("Final Rows", len(cleaned_df))
+                        col2.metric("Final Columns", len(cleaned_df.columns))
+                        col3.metric(
+                            "Remaining Missing Values",
+                            int(cleaned_df.isnull().sum().sum())
+                        )
+
+                    # ------------------------------------------
+                    # 6. AI GENERATED REPORT
+                    # ------------------------------------------
+
+                    st.divider()
+
+                    st.subheader("6. AI-Generated Analysis Report")
+
+                    report_result = result.get("report_result", {})
+
+                    report = report_result.get("report", {})
+
+                    ai_summary = report.get(
+                        "AI_Executive_Summary",
+                        ""
+                    )
+
+                    if ai_summary:
+
+                        st.markdown(ai_summary)
+
+                    else:
+
+                        st.info("AI report is not available.")
+
+                    # ------------------------------------------
+                    # 7. EMAIL STATUS
+                    # ------------------------------------------
+
+                    st.divider()
+
+                    st.subheader("7. Email Delivery Status")
+
+                    email_result = result.get("email_result", {})
+
+                    email_status = email_result.get("status", "unknown")
+
+                    if email_status == "sent":
+
+                        st.success(
+                            "Gmail SMTP accepted the email for sending."
+                        )
+
+                        st.write(
+                            "Recipient:",
+                            email_result.get("smtp_result", {}).get(
+                                "recipient",
+                                recipient
+                            )
+                        )
+
+                    else:
+
+                        st.warning(
+                            "Email status: " + str(email_status)
+                        )
+
+                        if email_result.get("error"):
+                            st.error(email_result["error"])
+
+                    # ------------------------------------------
+                    # 8. DOWNLOAD GENERATED FILES
+                    # ------------------------------------------
+
+                    st.divider()
+
+                    st.subheader("8. Download Generated Files")
+
+                    attachment_paths = result.get(
+                        "attachment_paths",
+                        []
+                    )
+
+                    if attachment_paths:
+
+                        for index, file_path in enumerate(
+                            attachment_paths
+                        ):
+
+                            if os.path.isfile(file_path):
+
+                                file_name = os.path.basename(file_path)
+
+                                with open(file_path, "rb") as file:
+                                    file_data = file.read()
+
+                                if file_name.endswith(".csv"):
+                                    mime_type = "text/csv"
+
+                                elif file_name.endswith(".xlsx"):
+                                    mime_type = (
+                                        "application/vnd.openxmlformats-officedocument."
+                                        "spreadsheetml.sheet"
+                                    )
+
+                                elif file_name.endswith(".pdf"):
+                                    mime_type = "application/pdf"
+
+                                elif file_name.endswith(".png"):
+                                    mime_type = "image/png"
+
+                                else:
+                                    mime_type = "application/octet-stream"
+
+                                st.download_button(
+                                    label=f"Download {file_name}",
+                                    data=file_data,
+                                    file_name=file_name,
+                                    mime=mime_type,
+                                    key=f"master_download_{index}"
+                                )
+
+                            else:
+
+                                st.warning(
+                                    f"Generated file not found: {file_path}"
+                                )
+
+                    else:
+
+                        st.info("No generated attachments available.")
+
+                    # ------------------------------------------
+                    # 9. GENERATED VISUALIZATIONS
+                    # ------------------------------------------
+
+                    st.divider()
+
+                    st.subheader("9. Generated Visualization Charts")
+
+                    visualization_result = result.get(
+                        "visualization_result",
+                        {}
+                    )
+
+                    chart_paths = visualization_result.get(
+                        "chart_paths",
+                        {}
+                    )
+
+                    if chart_paths:
+
+                        with st.expander(
+                            "View All Generated Charts",
+                            expanded=False
+                        ):
+
+                            for chart_name, chart_path in chart_paths.items():
+
+                                if os.path.isfile(chart_path):
+
+                                    st.write(f"**{chart_name}**")
+
+                                    st.image(
+                                        chart_path,
+                                        use_container_width=True
+                                    )
+
+                    else:
+
+                        st.info("No visualization charts available.")
+
+        except Exception as e:
+
+            st.error(
+                f"Dataset processing error: {str(e)}"
+            )
+
+    else:
+
+        st.info(
+            "Upload a CSV or Excel dataset to start the "
+            "complete AI Agent workflow."
+        )
 
 
 # ==============================================
